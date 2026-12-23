@@ -2,6 +2,8 @@
 
 **Remove background music from videos while preserving speech and natural ambience — locally or self-hosted, with AI.**
 
+**Live showcase:** <https://mobadawyx4.github.io/VideoMusicRemover-AI/> — a static preview of what the app does (not an online processor; processing runs locally on your computer).
+
 VideoMusicRemover AI is a FastAPI + React web application that separates a video's soundtrack into **speech**, **environmental sound**, and **background music**, then rebuilds the audio without the music. FFmpeg handles the media, and the **TIGER-DnR** neural audio separation model performs the stem separation. It runs locally by default and can also be deployed as a public web application with the frontend and backend hosted separately.
 
 ## Contents
