@@ -29,7 +29,11 @@ export default function UploadZone({
   isUploading,
   isImportingUrl = false,
   uploadProgress,
-  maxUploadMb = 500,
+  maxUploadMb = null,
+  maxDurationSec = null,
+  publicMode = false,
+  urlImportEnabled = true,
+  maxConcurrentJobs = null,
 }) {
   const inputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -37,6 +41,13 @@ export default function UploadZone({
   const [inputError, setInputError] = useState("");
 
   const isBusy = isUploading || isImportingUrl;
+  const durationLabel = maxDurationSec
+    ? maxDurationSec >= 60
+      ? `${Math.round(maxDurationSec / 60)} minute${
+          Math.round(maxDurationSec / 60) === 1 ? "" : "s"
+        }`
+      : `${maxDurationSec} seconds`
+    : null;
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -144,10 +155,28 @@ export default function UploadZone({
                 .{fmt}
               </span>
             ))}
-            <span className="rounded-lg border border-purple-500/25 bg-purple-500/10 px-2.5 py-1 text-xs font-medium text-purple-300">
-              Up to {maxUploadMb} MB
-            </span>
+            {maxUploadMb != null && (
+              <span className="rounded-lg border border-purple-500/25 bg-purple-500/10 px-2.5 py-1 text-xs font-medium text-purple-300">
+                Up to {maxUploadMb} MB
+              </span>
+            )}
+            {durationLabel && (
+              <span className="rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-300">
+                Up to {durationLabel}
+              </span>
+            )}
           </div>
+
+          {publicMode && (
+            <p className="mt-3 max-w-xl rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+              Public demo limits:{" "}
+              {maxUploadMb != null ? `files up to ${maxUploadMb} MB` : "small files"}
+              {durationLabel ? `, videos up to ${durationLabel}` : ""}
+              {maxConcurrentJobs === 1 ? ", one job at a time" : ""}. Processing
+              on the free CPU can take a few minutes. Uploaded videos are processed
+              on this demo server and deleted automatically.
+            </p>
+          )}
 
           {/* Upload Progress or Action Buttons */}
           {isUploading ? (
@@ -192,7 +221,25 @@ export default function UploadZone({
         </div>
       </div>
 
-      {/* URL Import Section */}
+      {/* URL Import Section (hidden in public mode when disabled by the server) */}
+      {!urlImportEnabled ? (
+        <div className="rounded-3xl border border-white/10 bg-obsidian-900/60 p-5 sm:p-6 shadow-xl shadow-black/30">
+          <div className="flex items-start gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-500/15 text-slate-400">
+              <Globe className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-300">
+                Import from Video Link
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                Video URL import is disabled on this public demo to prevent abuse.
+                Please upload a video file or try the sample video instead.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="overflow-hidden rounded-3xl border border-white/10 bg-obsidian-900/80 p-6 sm:p-8 shadow-xl shadow-black/40">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
@@ -275,6 +322,7 @@ export default function UploadZone({
           </p>
         </form>
       </div>
+      )}
     </div>
   );
 }

@@ -6,9 +6,12 @@ python-multipart==0.0.20
 pydantic==2.10.4
 pydantic-settings==2.7.0
 aiofiles==24.1.0
+# PyTorch 2.5.1 supports Python 3.10-3.12. On CPU-only hosts install the CPU
+# wheel from https://download.pytorch.org/whl/cpu (the Docker image does this).
+torch==2.5.1
 numpy==1.26.4
 soundfile==0.12.1
 huggingface_hub==0.27.1
 safetensors==0.4.5
-yt-dlp>=2024.12.23
-requests>=2.31.0
+yt-dlp==2026.10.26
+requests==2.34.2

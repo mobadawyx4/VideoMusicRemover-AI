@@ -25,6 +25,7 @@ from app.core.schemas import (
 from app.core.security import (
     generate_job_id,
     generate_job_token,
+    public_error_message,
     resolve_job_dir,
     sanitize_filename,
     verify_job_token,
@@ -42,16 +43,27 @@ from app.services.separation import SeparationError, separator_service
 
 logger = logging.getLogger(__name__)
 
+ACTIVE_JOB_STATUSES = (
+    JobStatus.QUEUED,
+    JobStatus.EXTRACTING_AUDIO,
+    JobStatus.SEPARATING_STEMS,
+    JobStatus.RECONSTRUCTING_AUDIO,
+    JobStatus.RENDERING_VIDEO,
+)
+
 
 class JobManager:
     """Thread-safe manager for video music removal jobs and temporary storage cleanup."""
 
-    def __init__(self, max_workers: int = 2) -> None:
+    def __init__(self, max_workers: Optional[int] = None) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, JobResponse] = {}
         self._tokens: dict[str, str] = {}
+        # Keep the worker pool aligned with the concurrency guard so requests
+        # cannot silently queue an unbounded number of heavy inference jobs.
+        workers = max_workers or settings.max_concurrent_jobs
         self._executor = ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="silenttrack-worker"
+            max_workers=max(1, workers), thread_name_prefix="silenttrack-worker"
         )
         self._load_existing_jobs()
 
@@ -158,17 +170,37 @@ class JobManager:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Job '{job_id}' not found.",
                 )
-            expected_token = self._tokens.get(job_id)
-            if require_token and not verify_job_token(expected_token, token):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Invalid or missing job access token.",
-                )
+            if require_token and settings.ENFORCE_JOB_TOKENS:
+                expected_token = self._tokens.get(job_id)
+                if not verify_job_token(expected_token, token):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Invalid or missing job access token.",
+                    )
             return job.model_copy(deep=True)
 
     def get_job_token(self, job_id: str) -> Optional[str]:
         with self._lock:
             return self._tokens.get(job_id)
+
+    def _verify_job_access(self, job_id: str, token: Optional[str]) -> None:
+        """Enforce the per-job access token when token enforcement is enabled."""
+        if not settings.ENFORCE_JOB_TOKENS:
+            return
+        with self._lock:
+            expected_token = self._tokens.get(job_id)
+        if not verify_job_token(expected_token, token):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid or missing job access token.",
+            )
+
+    def active_job_count(self) -> int:
+        """Return the number of queued or running jobs."""
+        with self._lock:
+            return sum(
+                1 for job in self._jobs.values() if job.status in ACTIVE_JOB_STATUSES
+            )
 
     def _update_job(
         self,
@@ -203,6 +235,7 @@ class JobManager:
     ) -> JobResponse:
         """Queue and start background AI audio separation and video rendering."""
         job_dir = resolve_job_dir(job_id, must_exist=True)
+        self._verify_job_access(job_id, token)
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
@@ -210,19 +243,36 @@ class JobManager:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Job '{job_id}' not found.",
                 )
-            if token and not verify_job_token(self._tokens.get(job_id), token):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Invalid job access token.",
-                )
-            if job.status in (
-                JobStatus.QUEUED,
-                JobStatus.EXTRACTING_AUDIO,
-                JobStatus.SEPARATING_STEMS,
-                JobStatus.RECONSTRUCTING_AUDIO,
-                JobStatus.RENDERING_VIDEO,
-            ):
+            if job.status in ACTIVE_JOB_STATUSES:
                 return job.model_copy(deep=True)
+
+            # Prevent a single client (or burst of clients) from exhausting CPU/RAM.
+            active = sum(
+                1 for other in self._jobs.values() if other.status in ACTIVE_JOB_STATUSES
+            )
+            if active >= settings.max_concurrent_jobs:
+                busy_message = (
+                    "This public demo is busy processing another video. "
+                    "Please try again in a few minutes."
+                    if settings.PUBLIC_MODE
+                    else (
+                        "The server is busy processing other videos. "
+                        "Please wait a moment and try again."
+                    )
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=busy_message,
+                )
+
+            if options.separation_mode.value not in settings.allowed_separation_modes_list:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "The requested separation mode is disabled on this demo. "
+                        f"Available modes: {', '.join(settings.allowed_separation_modes_list)}."
+                    ),
+                )
 
             job.options = options
             job.error = None
@@ -353,7 +403,7 @@ class JobManager:
                 job_id,
                 status_val=JobStatus.FAILED,
                 stage_message="Processing failed.",
-                error=str(exc),
+                error=public_error_message(exc),
             )
         except Exception as exc:
             logger.exception("Unexpected error in job %s", job_id)
@@ -361,7 +411,7 @@ class JobManager:
                 job_id,
                 status_val=JobStatus.FAILED,
                 stage_message="Unexpected processing error.",
-                error=f"Internal processing error: {exc}",
+                error=f"Internal processing error: {public_error_message(exc)}",
             )
 
     def remix_completed_job(
@@ -372,17 +422,13 @@ class JobManager:
     ) -> JobResponse:
         """Instantly remix separated stems with new music removal strength / gains and re-mux video."""
         job_dir = resolve_job_dir(job_id, must_exist=True)
+        self._verify_job_access(job_id, token)
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Job '{job_id}' not found.",
-                )
-            if token and not verify_job_token(self._tokens.get(job_id), token):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Invalid job access token.",
                 )
 
         try:
@@ -426,19 +472,14 @@ class JobManager:
         except (SeparationError, MediaProcessingError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
+                detail=public_error_message(exc),
             ) from exc
 
     def delete_job(self, job_id: str, token: Optional[str] = None) -> bool:
         """Delete a job and all its temporary files immediately."""
         job_dir = resolve_job_dir(job_id, must_exist=False)
+        self._verify_job_access(job_id, token)
         with self._lock:
-            if token and job_id in self._tokens:
-                if not verify_job_token(self._tokens.get(job_id), token):
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Invalid job access token.",
-                    )
             self._jobs.pop(job_id, None)
             self._tokens.pop(job_id, None)
 
@@ -463,19 +504,23 @@ class JobManager:
                     shutil.rmtree(job_dir, ignore_errors=True)
                 removed += 1
 
-        # Also clean up any orphaned directories on disk older than JOB_TTL_SECONDS
+        # Also clean up orphaned job directories and abandoned partial uploads
+        # (e.g. a client disconnected mid-upload) older than JOB_TTL_SECONDS.
         if settings.JOBS_DIR.is_dir():
             for entry in settings.JOBS_DIR.iterdir():
-                if not entry.is_dir():
+                if entry.is_dir() and entry.name in self._jobs:
                     continue
-                if entry.name not in self._jobs:
-                    try:
-                        age = now - entry.stat().st_mtime
-                        if age > settings.JOB_TTL_SECONDS:
-                            shutil.rmtree(entry, ignore_errors=True)
-                            removed += 1
-                    except Exception:
-                        pass
+                try:
+                    age = now - entry.stat().st_mtime
+                    if age <= settings.JOB_TTL_SECONDS:
+                        continue
+                    if entry.is_dir():
+                        shutil.rmtree(entry, ignore_errors=True)
+                        removed += 1
+                    elif entry.is_file():
+                        entry.unlink(missing_ok=True)
+                except Exception:
+                    pass
         return removed
 
 

@@ -76,7 +76,15 @@ export default function App() {
     let mounted = true;
     fetchHealth()
       .then((data) => {
-        if (mounted) setHealth(data);
+        if (!mounted) return;
+        setHealth(data);
+        const allowed = data?.allowed_separation_modes || [];
+        const preferred = data?.default_separation_mode || "balanced";
+        if (allowed.length > 0) {
+          setSeparationMode(allowed.includes(preferred) ? preferred : allowed[0]);
+        } else if (preferred) {
+          setSeparationMode(preferred);
+        }
       })
       .catch(() => {});
     return () => {
@@ -251,6 +259,24 @@ export default function App() {
   const isProcessing = job && ACTIVE_POLL_STATES.has(job.status);
   const isCompleted = job?.status === "completed";
   const meta = job?.metadata;
+  const allowedSeparationModes =
+    health?.allowed_separation_modes || ["fast", "balanced", "high_quality"];
+  const publicMode = Boolean(health?.public_mode);
+  const modeInfo = [
+    { id: "fast", title: "Fast", sub: "Single-pass" },
+    { id: "balanced", title: "Balanced", sub: "Overlap-add" },
+    { id: "high_quality", title: "High Quality", sub: "3-Model Ensemble" },
+  ];
+  const disabledModes = modeInfo.filter(
+    (m) => !allowedSeparationModes.includes(m.id)
+  );
+  const ttlLabel = health?.job_ttl_seconds
+    ? health.job_ttl_seconds >= 60
+      ? `${Math.round(health.job_ttl_seconds / 60)} minute${
+          Math.round(health.job_ttl_seconds / 60) === 1 ? "" : "s"
+        }`
+      : `${health.job_ttl_seconds} seconds`
+    : "a short time";
 
   const activeVideoUrl =
     videoPreviewMode === "processed" && job?.processed_video_url
@@ -332,7 +358,13 @@ export default function App() {
             isUploading={isUploading}
             isImportingUrl={isImportingUrl}
             uploadProgress={uploadProgress}
-            maxUploadMb={health?.max_upload_size_mb || 500}
+            maxUploadMb={health?.max_upload_size_mb}
+            maxDurationSec={health?.max_video_duration_sec}
+            publicMode={publicMode}
+            urlImportEnabled={
+              health ? Boolean(health.url_import_enabled) : true
+            }
+            maxConcurrentJobs={health?.max_concurrent_jobs}
           />
         )}
 
@@ -625,39 +657,43 @@ export default function App() {
                         Neural Separation Precision Mode
                       </label>
                       <div className="grid grid-cols-3 gap-2">
-                        {[
-                          {
-                            id: "fast",
-                            title: "Fast",
-                            sub: "Single-pass",
-                          },
-                          {
-                            id: "balanced",
-                            title: "Balanced",
-                            sub: "Overlap-add",
-                          },
-                          {
-                            id: "high_quality",
-                            title: "High Quality",
-                            sub: "3-Model Ensemble",
-                          },
-                        ].map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => setSeparationMode(m.id)}
-                            className={`rounded-xl border p-2.5 text-left transition ${
-                              separationMode === m.id
-                                ? "border-purple-400 bg-purple-500/15 text-white shadow-sm"
-                                : "border-white/10 bg-white/[0.02] text-slate-400 hover:border-white/20 hover:text-slate-200"
-                            }`}
-                          >
-                            <p className="text-xs font-bold">{m.title}</p>
-                            <p className="text-[10px] opacity-75">{m.sub}</p>
-                          </button>
-                        ))}
+                        {modeInfo.map((m) => {
+                          const modeDisabled = !allowedSeparationModes.includes(
+                            m.id
+                          );
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              disabled={isProcessing || modeDisabled}
+                              title={
+                                modeDisabled
+                                  ? `${m.title} mode is disabled on this public CPU demo`
+                                  : undefined
+                              }
+                              onClick={() => setSeparationMode(m.id)}
+                              className={`rounded-xl border p-2.5 text-left transition ${
+                                separationMode === m.id
+                                  ? "border-purple-400 bg-purple-500/15 text-white shadow-sm"
+                                  : "border-white/10 bg-white/[0.02] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                              } disabled:opacity-40 disabled:cursor-not-allowed`}
+                            >
+                              <p className="text-xs font-bold">{m.title}</p>
+                              <p className="text-[10px] opacity-75">
+                                {modeDisabled ? "Disabled here" : m.sub}
+                              </p>
+                            </button>
+                          );
+                        })}
                       </div>
+                      {disabledModes.length > 0 && (
+                        <p className="mt-2 text-[11px] leading-relaxed text-amber-300/90">
+                          {disabledModes.map((m) => m.title).join(", ")}{" "}
+                          {disabledModes.length === 1 ? "is" : "are"} disabled on
+                          this public CPU demo because multi-pass separation
+                          would be too slow.
+                        </p>
+                      )}
                     </div>
 
                     {/* Primary CTA Button: "Remove Music" + Instant Remix */}
@@ -853,6 +889,40 @@ export default function App() {
       </main>
 
       <footer className="mt-12 border-t border-white/10 bg-obsidian-950/90 py-6 text-center text-xs text-slate-500">
+        {publicMode && (
+          <div className="mx-auto mb-5 max-w-4xl px-4">
+            <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-left text-xs leading-relaxed text-amber-100">
+              <p className="font-semibold text-amber-200">
+                Public demo privacy &amp; limits
+              </p>
+              <p className="mt-1">
+                Videos are uploaded to this demo server for processing and deleted
+                automatically after about {ttlLabel}, when you click Upload
+                Another Video, or after downloading the processed video. This
+                demo limits uploads to{" "}
+                {health?.max_upload_size_mb ?? "?"} MB and{" "}
+                {health?.max_video_duration_sec
+                  ? `${Math.round(health.max_video_duration_sec / 60)} minute${
+                      Math.round(health.max_video_duration_sec / 60) === 1
+                        ? ""
+                        : "s"
+                    }`
+                  : "?"}{" "}
+                per video, and processes one job at a time. For private/local
+                use, run VideoMusicRemover AI on your own computer:{" "}
+                <a
+                  href="https://github.com/mobadawyx4/VideoMusicRemover-AI"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-cyan-300 underline hover:text-cyan-200"
+                >
+                  github.com/mobadawyx4/VideoMusicRemover-AI
+                </a>
+                .
+              </p>
+            </div>
+          </div>
+        )}
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <p className="font-semibold text-slate-400">
             VideoMusicRemover AI — Production Neural Video Music Remover

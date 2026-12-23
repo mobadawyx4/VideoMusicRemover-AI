@@ -19,6 +19,11 @@ UUID_PATTERN = re.compile(
 
 SAFE_FILENAME_PATTERN = re.compile(r"[^a-zA-Z0-9._-]")
 
+# Absolute paths that must never be echoed to API clients. Only the leading
+# filesystem prefixes used by this application are matched, so URLs are kept.
+_UNIX_PATH_PATTERN = re.compile(r"/(?:home|tmp|app|var|opt|root|usr)/[^\s:'\"<>|]+")
+_WINDOWS_PATH_PATTERN = re.compile(r"[A-Za-z]:\\[^\s:'\"<>|]+")
+
 
 def generate_job_id() -> str:
     """Generate a cryptographically random UUIDv4 job identifier."""
@@ -78,3 +83,20 @@ def sanitize_filename(filename: str) -> str:
     if ext not in settings.ALLOWED_EXTENSIONS:
         ext = ".mp4"
     return f"{stem[:80]}{ext}"
+
+
+def public_error_message(error: object, max_length: int = 300) -> str:
+    """Return an error string safe to show in the browser.
+
+    Removes server filesystem paths (which can disclose deployment layout) and
+    caps the length so raw tracebacks cannot leak internals.
+    """
+    text = str(error or "An unexpected error occurred.")
+    for known_path in (settings.DATA_DIR, settings.JOBS_DIR, settings.MODELS_DIR):
+        text = text.replace(str(known_path), "<server-storage>")
+    text = _UNIX_PATH_PATTERN.sub("<path>", text)
+    text = _WINDOWS_PATH_PATTERN.sub("<path>", text)
+    text = " ".join(text.split())
+    if len(text) > max_length:
+        text = text[: max_length - 1].rstrip() + "…"
+    return text or "An unexpected error occurred."

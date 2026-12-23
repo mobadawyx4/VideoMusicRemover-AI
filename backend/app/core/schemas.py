@@ -135,3 +135,14 @@ class HealthResponse(BaseModel):
     max_upload_size_mb: int
     max_video_duration_sec: int
     allowed_extensions: list[str]
+    public_mode: bool = False
+    url_import_enabled: bool = True
+    max_concurrent_jobs: int = 2
+    default_separation_mode: str = "balanced"
+    allowed_separation_modes: list[str] = Field(
+        default_factory=lambda: ["fast", "balanced", "high_quality"]
+    )
+    job_ttl_seconds: int = 3600
+    cleanup_interval_seconds: int = 300
+    rate_limit_max_uploads: int = 0
+    rate_limit_window_seconds: int = 600

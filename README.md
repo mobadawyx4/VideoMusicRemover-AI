@@ -1,12 +1,13 @@
 # VideoMusicRemover AI
 
-**Remove background music from videos while preserving speech and natural ambience — locally, with AI.**
+**Remove background music from videos while preserving speech and natural ambience — locally or self-hosted, with AI.**
 
-VideoMusicRemover AI is a local web application that separates a video's soundtrack into **speech**, **environmental sound**, and **background music**, then rebuilds the audio without the music. Processing runs entirely on your computer, FFmpeg handles the media, and the **TIGER-DnR** neural audio separation model performs the stem separation.
+VideoMusicRemover AI is a FastAPI + React web application that separates a video's soundtrack into **speech**, **environmental sound**, and **background music**, then rebuilds the audio without the music. FFmpeg handles the media, and the **TIGER-DnR** neural audio separation model performs the stem separation. It runs locally by default and can also be deployed as a public web application with the frontend and backend hosted separately.
 
 ## Contents
 
 - [How it works](#how-it-works)
+- [Architecture](#architecture)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
@@ -17,6 +18,9 @@ VideoMusicRemover AI is a local web application that separates a video's soundtr
 - [Supported formats and limits](#supported-formats-and-limits)
 - [Starting, stopping, and updating](#starting-stopping-and-updating)
 - [Configuration](#configuration)
+- [Docker](#docker)
+- [Public web deployment](#public-web-deployment)
+- [Hosting requirements and costs](#hosting-requirements-and-costs)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -30,7 +34,28 @@ VideoMusicRemover AI is a local web application that separates a video's soundtr
 3. Your mix settings are applied to the stems and the result is normalized to avoid clipping.
 4. FFmpeg combines the new audio with the original video and writes an MP4 file.
 
-Processing is local. Runtime network access is limited to the one-time model download from Hugging Face, the optional video URL import, and the interface's web-font request. Video and audio data never leave your machine.
+When you run the project locally, processing stays on your machine. Runtime network access is limited to the one-time model download from Hugging Face, the optional video URL import, and the interface's web-font request. On a self-hosted deployment, uploaded media is processed on the server you control and is deleted after the configured job lifetime.
+
+## Architecture
+
+```
+Browser (React + Vite)
+   │  multipart upload / JSON API / tokenized media URLs
+   ▼
+FastAPI backend (Uvicorn)
+   ├─ FFmpeg/FFprobe: validate, extract 44.1 kHz audio, mux final MP4
+   ├─ TIGER-DnR (PyTorch): speech / effects / music stem separation
+   ├─ Background worker: long jobs continue after the HTTP request returns
+   └─ data/
+        ├─ models/   persistent Hugging Face model cache (~17 MB)
+        └─ jobs/     per-job temporary media, auto-deleted after JOB_TTL_SECONDS
+```
+
+- **Frontend:** static SPA, built by Vite. `VITE_API_BASE_URL` selects the backend origin at build time.
+- **Backend:** a long-running FastAPI process. It must stay alive while jobs process; it is not suitable for request-scoped serverless execution without re-architecture.
+- **Model:** loaded lazily on the first processing request, reused for later jobs, and serialized so concurrent jobs cannot corrupt model state.
+- **Storage:** model cache and temporary jobs are separate; mount `data/` (or at least `data/models`) as persistent storage in production.
+- **Security:** per-job access tokens are required for status, processing, remix, download, and delete. CORS is an explicit allow-list.
 
 ## Features
 
@@ -61,8 +86,11 @@ Notes:
 - The Windows PyTorch 2.5.1 wheels are x64 only. **Windows on ARM is not supported** and the installer stops with a clear message.
 - Python 3.13 and 32-bit Python are not supported by the pinned dependency set.
 - The Linux installer checks for at least 500 MB free; the Windows installer requires at least 2 GB and warns below 6 GB.
-- No hard RAM check is performed. Memory use depends on video resolution, duration, and processing mode.
+- No hard RAM check is performed. Memory use depends on video resolution, duration, and processing mode. Plan for at least **2 GB of free RAM** for the backend process during CPU inference; 4 GB or more is safer for long videos and concurrent jobs.
+- PyTorch must be installed. It is listed in `backend/requirements.txt`; the installers and Docker image install `torch==2.5.1` separately so CPU-only hosts do not download multi-GB CUDA wheels.
 - The complete TIGER-DnR download is about 17 MB (a 17.1 MB `model.safetensors` file plus a small config). The application also requires at least 300 MB free (`MIN_DISK_SPACE_MB`) before starting a model download.
+- Temporary storage per job is much larger than the model: a 30-minute stereo 44.1 kHz job can use roughly **3–4 GB** for the input, extracted WAV, four stem WAVs, and output MP4. A 10-minute job typically uses around 1–1.5 GB. Cleanup runs automatically, but concurrent jobs multiply this requirement.
+- CPU inference is much slower than GPU inference and scales with duration, mode, and CPU speed. A short clip may finish in seconds to a minute; a 30-minute video can take tens of minutes to over an hour on a shared CPU (High Quality runs three model passes, so plan for roughly three times the single-pass time). Use Fast mode, shorter limits, and `MAX_CONCURRENT_JOBS=1` on low-cost hosts.
 - FFmpeg binaries in `tools/ffmpeg` are optional and are not included in the repository. On Windows they must be `ffmpeg.exe` and `ffprobe.exe`; on Linux they must be executable `ffmpeg` and `ffprobe`.
 
 ## Quick start
@@ -224,6 +252,7 @@ The TIGER-DnR model is **not downloaded during installation**.
 - Concurrent first-use requests are serialized, so the model is downloaded only once.
 - An interrupted download resumes into the same cache when you retry.
 - Existing model files are preserved by updates and reinstalls.
+- In Docker and hosted deployments, mount `data/models` (or `data/`) as a persistent volume so the weights are not downloaded on every restart. The model is small, so an ephemeral disk still works, but a persistent cache reduces startup latency and Hugging Face dependency.
 
 The application requires at least 300 MB free before downloading and reports an error if space is insufficient. The complete model download is about 17 MB, but keep additional free space for job files and PyTorch.
 
@@ -325,33 +354,180 @@ The installers create `.env` from `.env.example` if it does not already exist. E
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `8000` | Backend port |
-| `FRONTEND_PORT` | `5173` | Frontend port |
-| `ENABLE_LAN_ACCESS` | `false` | Expose the frontend to your local network |
+| `HOST` | `127.0.0.1` | Backend bind address. Docker/containers use `0.0.0.0`. |
+| `PORT` | `8000` | Backend port (hosting platforms may inject their own). |
+| `FRONTEND_HOST` / `FRONTEND_PORT` | `127.0.0.1` / `5173` | Vite dev server address |
+| `ENABLE_LAN_ACCESS` | `false` | Expose the local frontend to your LAN |
 | `MAX_UPLOAD_SIZE_MB` | `500` | Maximum upload/download size |
 | `MAX_VIDEO_DURATION_SEC` | `1800` | Maximum video duration in seconds |
 | `JOB_TTL_SECONDS` | `3600` | How long completed jobs are retained |
 | `CLEANUP_INTERVAL_SECONDS` | `300` | Expired-job cleanup interval |
 | `MIN_DISK_SPACE_MB` | `300` | Free space required before a model download |
+| `MAX_CONCURRENT_JOBS` | `2` | Queued/running jobs allowed before HTTP 429 |
+| `ENFORCE_JOB_TOKENS` | `true` | Require a per-job token for status/process/remix/download/delete. Keep true in production. |
+| `CORS_ORIGINS` | localhost origins | Comma-separated or JSON-array allow-list of frontend origins. Never use `*` in production. |
+| `CORS_ALLOW_CREDENTIALS` | `false` | Not needed because jobs use query-string tokens |
 | `DEFAULT_SEPARATION_MODE` | `balanced` | Initial separation mode |
 | `DEFAULT_MUSIC_REMOVAL_STRENGTH` | `1.0` | Initial music removal strength |
 | `DEFAULT_SPEECH_GAIN` | `1.0` | Initial speech level multiplier |
 | `DEFAULT_EFFECTS_GAIN` | `1.0` | Initial effects level multiplier |
 | `TORCH_NUM_THREADS` | `4` in `.env.example`; CPU count if unset | PyTorch CPU thread count |
-| `FFMPEG_PATH` | auto-detected | Explicit FFmpeg binary path |
-| `FFPROBE_PATH` | auto-detected | Explicit FFprobe binary path |
+| `PUBLIC_MODE` | `false` | Enables public-demo hardening (upload rate limit, busy message, cleanup behavior) |
+| `ENABLE_URL_IMPORT` | `true` | Allow URL import; forced off when `PUBLIC_MODE=true` |
+| `ALLOWED_SEPARATION_MODES` | `fast,balanced,high_quality` | Comma-separated modes offered by the API/UI |
+| `RATE_LIMIT_MAX_UPLOADS` / `RATE_LIMIT_WINDOW_SECONDS` | `5` / `600` | Per-IP upload limit when `PUBLIC_MODE=true` |
+| `FRONTEND_DIST_DIR` | unset | Built SPA directory served by FastAPI (single-container deploy) |
+| `MODEL_REPO_ID` | `JusperLee/TIGER-DnR` | Hugging Face model repository |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | auto-detected | Explicit FFmpeg/FFprobe binary paths |
+| `VITE_API_BASE_URL` | empty | Frontend build-time API origin (set in `frontend/.env.local` or as a Docker build arg) |
 
 When LAN access is enabled, the frontend is exposed on the network while the backend remains bound to localhost and is reached through the Vite proxy. Only enable LAN mode on a trusted network.
 
+For a public deployment, set `HOST=0.0.0.0`, provide the platform `PORT`, set `CORS_ORIGINS` to your exact frontend origin(s), and leave `ENFORCE_JOB_TOKENS=true`.
+
+## Docker
+
+The repository includes `docker/Dockerfile.backend`, `docker/Dockerfile.frontend`, `docker/nginx.conf`, `docker-compose.yml`, and a root `.dockerignore`.
+
+For a **single-container** deployment (frontend built into FastAPI, same-origin `/api`), use the root `Dockerfile`. It builds the React app, installs CPU-only PyTorch, bakes the ~17 MB TIGER-DnR weights into the image, listens on port `7860`, and sets public-demo defaults (`PUBLIC_MODE=true`, 50 MB uploads, 60 s videos, one job at a time, URL import disabled). It runs as uid 1000 for Hugging Face Spaces compatibility; local development is unchanged.
+
+```bash
+docker build -t vmrai-demo .
+docker run --rm -p 7860:7860 vmrai-demo
+# open http://localhost:7860
+```
+
+Local full-stack Docker:
+
+```bash
+docker compose build
+docker compose up
+```
+
+Then open <http://localhost:5173>. The frontend nginx container proxies `/api` to the backend, and `./data` is mounted at `/app/data` so model weights and job files persist across restarts.
+
+Backend image only:
+
+```bash
+docker build -f docker/Dockerfile.backend -t vmrai-backend .
+docker run --rm -p 8000:8000 \
+  -e HOST=0.0.0.0 -e PORT=8000 \
+  -e CORS_ORIGINS=https://your-frontend.example.com \
+  -v "$PWD/data:/app/data" \
+  vmrai-backend
+```
+
+Frontend image with a separate backend:
+
+```bash
+docker build -f docker/Dockerfile.frontend \
+  --build-arg VITE_API_BASE_URL=https://your-backend.example.com \
+  -t vmrai-frontend .
+docker run --rm -p 8080:80 vmrai-frontend
+```
+
+Notes:
+
+- The backend image installs the **CPU-only** PyTorch wheel from `download.pytorch.org/whl/cpu`; it does not bundle CUDA.
+- The backend listens on `0.0.0.0` inside the container and honors `$PORT`, so it works on platforms that assign a port dynamically.
+- `.dockerignore` excludes `.env`, `.venv`, `node_modules`, `data/`, model weights, media, and the nested `VideoMusicRemover-AI/` copy from build contexts.
+- The Docker health check calls `/api/health`; a healthy API does not require the model to be cached yet.
+- The image runs a **single Uvicorn worker** by design. Each extra worker would load its own copy of the model and multiply RAM use; use `MAX_CONCURRENT_JOBS` to control in-process concurrency instead.
+
+## Public web deployment
+
+The recommended split is a **static frontend** plus a **long-running container backend**:
+
+1. Build the frontend with the public backend URL:
+
+   ```bash
+   cd frontend
+   VITE_API_BASE_URL=https://api.example.com npm run build
+   # deploy the generated dist/ directory to Vercel, Netlify, Cloudflare Pages, etc.
+   ```
+
+2. Deploy the backend container (or a Python service) with:
+   - `HOST=0.0.0.0` and the platform-provided `PORT`;
+   - `CORS_ORIGINS=https://your-frontend.example.com`;
+   - a persistent disk mounted at `/app/data` (or at least `/app/data/models`);
+   - enough RAM and temporary disk for CPU inference;
+   - a process that stays alive while background jobs run.
+
+3. Verify:
+
+   ```bash
+   curl https://api.example.com/api/health
+   ```
+
+   The response must show `"ffmpeg_available": true` and `"ffprobe_available": true`. `"ai_model_ready": false` is expected until the first processing request downloads and caches the model.
+
+**Do not** point a serverless/request-scoped platform at this backend without adapting the job model: `/api/jobs/{id}/process` returns immediately and continues work in a background thread. The process must remain alive and keep CPU allocated until the job finishes.
+
+### Hugging Face Spaces notes
+
+If you deploy the backend as a Docker Space:
+
+- Set the container to listen on **port 7860** (`PORT=7860`, `HOST=0.0.0.0`), which is the port Spaces routes to.
+- Add `CORS_ORIGINS=https://your-frontend.example.com` as a Space variable.
+- Free CPU Basic hardware has 2 vCPU / 16 GB RAM / 50 GB ephemeral disk; Docker Spaces require a paid HF plan to create in 2026. Persistent storage is a paid add-on.
+- Public Spaces expose the backend URL; keep job tokens enforced and avoid enabling debug mode.
+
+### Deployment checklist
+
+- [ ] Backend image built from `docker/Dockerfile.backend` and starts with Uvicorn on `$PORT`.
+- [ ] `CORS_ORIGINS` contains only the real frontend origin(s), with no `*`.
+- [ ] `ENFORCE_JOB_TOKENS=true`.
+- [ ] Persistent storage mounted for `data/models` (and `data/jobs` if jobs should survive restarts).
+- [ ] `MAX_UPLOAD_SIZE_MB` and `MAX_VIDEO_DURATION_SEC` reflect the host's RAM, disk, and timeout budget.
+- [ ] Reverse proxy/load balancer allows request bodies and long media downloads (at least the upload limit; 10+ minutes for large outputs).
+- [ ] HTTPS enabled on both frontend and backend origins.
+- [ ] Health check configured against `/api/health`.
+- [ ] Logs checked for FFmpeg, model download, and CUDA/CPU fallback messages.
+
+## Hosting requirements and costs
+
+The figures below are planning estimates, not guarantees. Prices and free-tier limits change; verify them with the provider before deploying.
+
+| Option | Realistic fit | Strengths | Limitations |
+|---|---|---|---|
+| **Hugging Face Spaces (Docker, CPU Basic)** | Low-cost option for the backend | CPU Basic provides 2 vCPU / 16 GB RAM / 50 GB ephemeral disk (free hardware); public Docker hosting; easy container deploy | Docker Spaces now require a paid HF plan (PRO/Team) even on free CPU hardware; public Space; may sleep after inactivity; ephemeral disk unless paid persistent storage; shared CPU makes long videos slow; not a general-purpose private API host |
+| **Render** | Paid backend | Simple Docker deploy, managed TLS, persistent disks | Free instance has only ~512 MB RAM and sleeps, which is **not enough for PyTorch**; Standard (2 GB) + disk is roughly $25/month plus disk |
+| **Railway** | Paid backend | Usage-based containers, volumes, easy env vars | No permanently free tier; costs depend on RAM/CPU hours; sleeping/limits vary |
+| **Fly.io** | Paid backend | Global regions, volumes, Docker | Little/no always-free allowance now; requires payment method; volumes billed |
+| **Oracle Cloud Always Free VM** | Cheapest reliable self-managed option | ARM Ampere VM with generous RAM; full control; persistent disk | Requires Linux administration, firewall/SSL setup, and ARM-compatible PyTorch wheels; capacity varies by region |
+| **Vercel / Netlify / Cloudflare Pages** | Frontend only | Free static hosting, HTTPS, global CDN | Cannot run FFmpeg/PyTorch or long background jobs |
+| **Google Cloud Run** | Possible but not a drop-in fit | Scale-to-zero, up to large RAM | Request-scoped CPU; background threads may be throttled after the response; needs re-architecture or always-allocated CPU |
+
+### Minimum practical server resources
+
+| Resource | Minimum | Recommended |
+|---|---|---|
+| CPU | 1–2 vCPU | 2–4 vCPU for reasonable CPU inference |
+| RAM | 2 GB | 4 GB+ (more for concurrent jobs) |
+| Disk (temporary) | 5 GB | 10–20 GB for longer videos and concurrency |
+| Persistent disk | 300 MB for model cache | 1 GB+ for model cache and retained jobs |
+| GPU | Not required | Optional CUDA GPU for much faster inference |
+
+A single active job is the safe default on a 2 GB instance. Keep `MAX_CONCURRENT_JOBS=1` on small hosts and reduce `MAX_UPLOAD_SIZE_MB` / `MAX_VIDEO_DURATION_SEC` to fit the disk and timeout budget.
+
+### Expected costs
+
+- **Frontend:** $0 on Vercel/Netlify/Cloudflare Pages free tiers.
+- **Backend, low-cost option:** Hugging Face Spaces CPU Basic hardware is free, but creating a Docker Space requires a paid HF plan. Expect shared CPU, possible sleep, and ephemeral storage.
+- **Backend, low-cost option:** a 1–2 CPU / 2–4 GB RAM container with a small persistent disk typically costs roughly **$7–$30/month** depending on provider, region, and always-on usage. Always-on CPU inference is the main cost driver. Verify current provider pricing before committing.
+- **No reliably free production option** is recommended: free web instances are usually too small (512 MB RAM or 0.1 CPU), sleep, or use ephemeral disks that discard jobs and model caches.
+- **GPU:** optional and usually much more expensive; not needed for correctness.
+
 ## Privacy
 
-- Video and audio processing happens on your computer. Files are not uploaded to a third-party processing service.
+- When run locally, video and audio processing happens on your computer. Files are not uploaded to a third-party processing service.
 - The application itself has no accounts, analytics, telemetry, or tracking.
 - The interface loads the Inter and JetBrains Mono fonts from Google Fonts, which makes a request to `fonts.googleapis.com` and `fonts.gstatic.com`.
 - Video URL import downloads the source video directly from the platform or URL you provide.
-- The model weights are downloaded once from Hugging Face and then stored locally.
+- The model weights are downloaded once from Hugging Face and then stored in `data/models`.
 - Temporary job files under `data/jobs` are deleted automatically after the configured job lifetime (1 hour by default).
-- `.env`, job data, and the model cache remain on your machine.
+- `.env`, job data, and the model cache remain on the machine running the backend.
+- On a self-hosted deployment, uploaded media is sent to the server operator's backend and processed there. Job files are isolated per job and protected by an access token, but the server operator can access the underlying storage. Do not upload sensitive media to a deployment you do not trust.
 
 ## Troubleshooting
 
@@ -500,8 +676,9 @@ Backend development:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+# Install CPU PyTorch first so the generic requirements do not pull CUDA wheels.
+python -m pip install "torch==2.5.1" --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r backend/requirements-dev.txt
-python -m pip install "torch==2.5.1+cpu" --index-url https://download.pytorch.org/whl/cpu
 ```
 
 On Windows, activate with `.venv\Scripts\Activate.ps1`.

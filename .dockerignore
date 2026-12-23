@@ -1,0 +1,56 @@
+# Keep build contexts small and never ship secrets, environments, media, or
+# nested copies of the repository into Docker images.
+
+.git
+.gitignore
+.dockerignore
+
+# Secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Python environments and caches
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+**/.pytest_cache
+.coverage
+htmlcov
+
+# Node build artifacts
+**/node_modules
+frontend/dist
+frontend/.vite
+
+# Runtime data, model weights, uploads and generated media
+data
+**/data/models
+**/data/jobs
+.runtime
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+
+# Nested repository copy and local backups (must not be baked into images)
+VideoMusicRemover-AI
+backup-installer
+
+# IDE and OS files
+.vscode
+.idea
+**/*.swp
+.DS_Store
+Thumbs.db

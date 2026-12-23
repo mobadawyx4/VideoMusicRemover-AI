@@ -45,6 +45,11 @@ tools/ffmpeg/ffmpeg
 tools/ffmpeg/ffprobe
 tools/ffmpeg/*.exe
 
+# Local nested working copies and backup files (never commit)
+VideoMusicRemover-AI/
+backup-installer/
+frontend/public/app-preview.backup.webp
+
 # Environment & Secrets
 .env
 .env.local

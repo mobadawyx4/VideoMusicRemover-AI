@@ -219,7 +219,9 @@ def extract_audio_from_video(
             cmd,
             capture_output=True,
             text=True,
-            timeout=300,
+            # Long uploads need more than the default five minutes; this still
+            # prevents a hung FFmpeg process from blocking a worker forever.
+            timeout=900,
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
@@ -279,7 +281,7 @@ def mux_audio_with_video(
         copy_cmd,
         capture_output=True,
         text=True,
-        timeout=600,
+        timeout=900,
         check=False,
     )
 
@@ -322,7 +324,7 @@ def mux_audio_with_video(
         fallback_cmd,
         capture_output=True,
         text=True,
-        timeout=900,
+        timeout=1800,
         check=False,
     )
 

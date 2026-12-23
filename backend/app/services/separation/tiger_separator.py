@@ -36,7 +36,11 @@ class TigerSeparatorService:
         self._model_path: Optional[Path] = None
         # Serialize first-use download/load so concurrent jobs cannot duplicate work.
         self._model_lock = threading.RLock()
-        torch.set_num_threads(settings.TORCH_NUM_THREADS)
+        # PyTorch CPU inference is heavy and a single model instance is shared by
+        # all jobs. Serialize inference to avoid memory spikes, CPU thrashing and
+        # concurrent access to the same module state.
+        self._inference_lock = threading.Lock()
+        torch.set_num_threads(max(1, settings.TORCH_NUM_THREADS))
 
     @classmethod
     def get_instance(cls) -> "TigerSeparatorService":
@@ -102,7 +106,6 @@ class TigerSeparatorService:
                 downloaded_path = snapshot_download(
                     repo_id=settings.MODEL_REPO_ID,
                     cache_dir=str(settings.MODELS_DIR),
-                    resume_download=True,
                 )
                 snap = Path(downloaded_path)
                 if not (snap / "config.json").is_file():
@@ -252,6 +255,124 @@ class TigerSeparatorService:
             out_music / weight_sum,
         )
 
+    def _run_separation_mode(
+        self,
+        model: TIGERDNR,
+        mono_mix: np.ndarray,
+        sample_rate: int,
+        mode: SeparationMode,
+        progress_callback: Optional[Callable[[float, str], None]],
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Run the selected inference strategy and return (speech, effects, music)."""
+        if mode == SeparationMode.FAST:
+            chunk_sec, overlap_sec = 10.0, 1.0
+            return self._infer_mono_chunked(
+                model.music,
+                mono_mix,
+                sample_rate,
+                chunk_sec=chunk_sec,
+                overlap_sec=overlap_sec,
+                progress_cb=lambda p: (
+                    progress_callback(8.0 + p * 0.72, "Separating audio stems (Fast AI mode)...")
+                    if progress_callback
+                    else None
+                ),
+            )
+        if mode == SeparationMode.HIGH_QUALITY:
+            chunk_sec, overlap_sec = 8.0, 2.0
+            s_d, _, _ = self._infer_mono_chunked(
+                model.dialog,
+                mono_mix,
+                sample_rate,
+                chunk_sec=chunk_sec,
+                overlap_sec=overlap_sec,
+                progress_cb=lambda p: (
+                    progress_callback(8.0 + p * 0.24, "Separating human speech stem (Pass 1/3)...")
+                    if progress_callback
+                    else None
+                ),
+            )
+            _, e_e, _ = self._infer_mono_chunked(
+                model.effect,
+                mono_mix,
+                sample_rate,
+                chunk_sec=chunk_sec,
+                overlap_sec=overlap_sec,
+                progress_cb=lambda p: (
+                    progress_callback(32.0 + p * 0.24, "Separating environmental sounds stem (Pass 2/3)...")
+                    if progress_callback
+                    else None
+                ),
+            )
+            _, _, m_m = self._infer_mono_chunked(
+                model.music,
+                mono_mix,
+                sample_rate,
+                chunk_sec=chunk_sec,
+                overlap_sec=overlap_sec,
+                progress_cb=lambda p: (
+                    progress_callback(56.0 + p * 0.24, "Separating background music stem (Pass 3/3)...")
+                    if progress_callback
+                    else None
+                ),
+            )
+            return s_d, e_e, m_m
+
+        chunk_sec, overlap_sec = 8.0, 1.5
+        return self._infer_mono_chunked(
+            model.music,
+            mono_mix,
+            sample_rate,
+            chunk_sec=chunk_sec,
+            overlap_sec=overlap_sec,
+            progress_cb=lambda p: (
+                progress_callback(8.0 + p * 0.72, "Separating Speech, Environmental Audio & Music stems...")
+                if progress_callback
+                else None
+            ),
+        )
+
+    @staticmethod
+    def _is_cuda_runtime_error(exc: BaseException) -> bool:
+        message = str(exc).lower()
+        return any(
+            marker in message
+            for marker in (
+                "cuda",
+                "cublas",
+                "cudnn",
+                "out of memory",
+                "no kernel image is available",
+                "device-side assert",
+            )
+        )
+
+    def _run_mode_with_fallback(
+        self,
+        model: TIGERDNR,
+        mono_mix: np.ndarray,
+        sample_rate: int,
+        mode: SeparationMode,
+        progress_callback: Optional[Callable[[float, str], None]],
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Run inference, falling back to CPU once if CUDA fails mid-request."""
+        try:
+            return self._run_separation_mode(
+                model, mono_mix, sample_rate, mode, progress_callback
+            )
+        except Exception as exc:
+            if self._device != "cuda" or not self._is_cuda_runtime_error(exc):
+                raise
+            logger.warning(
+                "CUDA inference failed (%s); retrying this job on CPU.", exc
+            )
+            with self._model_lock:
+                self._device = "cpu"
+                model.to("cpu")
+            return self._run_separation_mode(
+                model, mono_mix, sample_rate, mode, progress_callback
+            )
+
     def _project_stereo_stems(
         self,
         stereo_audio: np.ndarray,
@@ -328,72 +449,9 @@ class TigerSeparatorService:
             progress_callback(8.0, "Running AI source separation (Speech, Environment, Music)...")
 
         mode = options.separation_mode
-        if mode == SeparationMode.FAST:
-            chunk_sec, overlap_sec = 10.0, 1.0
-            speech_m, effects_m, music_m = self._infer_mono_chunked(
-                model.music,
-                mono_mix,
-                sr,
-                chunk_sec=chunk_sec,
-                overlap_sec=overlap_sec,
-                progress_cb=lambda p: (
-                    progress_callback(8.0 + p * 0.72, "Separating audio stems (Fast AI mode)...")
-                    if progress_callback
-                    else None
-                ),
-            )
-        elif mode == SeparationMode.HIGH_QUALITY:
-            chunk_sec, overlap_sec = 8.0, 2.0
-            s_d, _, _ = self._infer_mono_chunked(
-                model.dialog,
-                mono_mix,
-                sr,
-                chunk_sec=chunk_sec,
-                overlap_sec=overlap_sec,
-                progress_cb=lambda p: (
-                    progress_callback(8.0 + p * 0.24, "Separating human speech stem (Pass 1/3)...")
-                    if progress_callback
-                    else None
-                ),
-            )
-            _, e_e, _ = self._infer_mono_chunked(
-                model.effect,
-                mono_mix,
-                sr,
-                chunk_sec=chunk_sec,
-                overlap_sec=overlap_sec,
-                progress_cb=lambda p: (
-                    progress_callback(32.0 + p * 0.24, "Separating environmental sounds stem (Pass 2/3)...")
-                    if progress_callback
-                    else None
-                ),
-            )
-            _, _, m_m = self._infer_mono_chunked(
-                model.music,
-                mono_mix,
-                sr,
-                chunk_sec=chunk_sec,
-                overlap_sec=overlap_sec,
-                progress_cb=lambda p: (
-                    progress_callback(56.0 + p * 0.24, "Separating background music stem (Pass 3/3)...")
-                    if progress_callback
-                    else None
-                ),
-            )
-            speech_m, effects_m, music_m = s_d, e_e, m_m
-        else:
-            chunk_sec, overlap_sec = 8.0, 1.5
-            speech_m, effects_m, music_m = self._infer_mono_chunked(
-                model.music,
-                mono_mix,
-                sr,
-                chunk_sec=chunk_sec,
-                overlap_sec=overlap_sec,
-                progress_cb=lambda p: (
-                    progress_callback(8.0 + p * 0.72, "Separating Speech, Environmental Audio & Music stems...")
-                    if progress_callback
-                    else None
-                ),
+        with self._inference_lock:
+            speech_m, effects_m, music_m = self._run_mode_with_fallback(
+                model, mono_mix, sr, mode, progress_callback
             )
 
         if progress_callback:

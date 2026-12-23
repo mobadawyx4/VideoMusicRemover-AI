@@ -2,7 +2,10 @@
  * API client for VideoMusicRemover AI backend
  */
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+// Build-time API origin. Empty means same-origin (local Vite proxy or the
+// docker-compose nginx proxy). Set VITE_API_BASE_URL to the public backend
+// origin when the static frontend is hosted separately.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 export function resolveMediaUrl(relativePath, cacheBuster = null) {
   if (!relativePath) return null;

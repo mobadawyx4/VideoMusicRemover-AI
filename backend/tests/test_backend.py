@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import PROJECT_ROOT, settings
 from app.core.schemas import ProcessOptions, SeparationMode
-from app.core.security import sanitize_filename, validate_job_id
+from app.core.security import public_error_message, sanitize_filename, validate_job_id
 from app.main import app
 from app.services.demo_service import generate_sample_video
 from app.services.media_service import (
@@ -57,6 +57,30 @@ def test_security_helpers() -> None:
     assert sanitize_filename("../../evil name!@#.mp4") == "evil_name.mp4"
     assert sanitize_filename("clip.mov") == "clip.mov"
     assert sanitize_filename("bad.exe") == "bad.mp4"
+
+    # Error messages returned to browsers must not include server paths.
+    leaked = public_error_message(
+        f"FFmpeg failed reading {settings.JOBS_DIR}/abc/input.mp4 at /home/user/secret"
+    )
+    assert str(settings.JOBS_DIR) not in leaked
+    assert "/home/user/secret" not in leaked
+    assert "input.mp4" in leaked
+
+
+def test_cors_origin_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    monkeypatch.setenv(
+        "CORS_ORIGINS", "https://app.example.com, https://www.example.com/"
+    )
+    parsed = Settings().cors_origins_list
+    assert parsed == ["https://app.example.com", "https://www.example.com"]
+
+    monkeypatch.setenv(
+        "CORS_ORIGINS", '["https://a.example.com", "https://b.example.com/"]'
+    )
+    parsed_json = Settings().cors_origins_list
+    assert parsed_json == ["https://a.example.com", "https://b.example.com"]
 
 
 def test_cross_platform_scripts_and_model_cache() -> None:
@@ -381,7 +405,15 @@ def test_end_to_end_upload_ai_separation_remix_and_download(
     assert job_data["metadata"]["width"] == 1280
     assert job_data["metadata"]["height"] == 720
 
-    # 2. Trigger AI processing in FAST mode
+    # 2. Job access tokens are enforced: omitting the token must not work.
+    no_token_status = client.get(f"/api/jobs/{job_id}")
+    assert no_token_status.status_code == 403
+    no_token_process = client.post(f"/api/jobs/{job_id}/process", json={})
+    assert no_token_process.status_code == 403
+    no_token_delete = client.delete(f"/api/jobs/{job_id}")
+    assert no_token_delete.status_code == 403
+
+    # 3. Trigger AI processing in FAST mode
     proc_resp = client.post(
         f"/api/jobs/{job_id}/process?token={token}",
         json=ProcessOptions(
