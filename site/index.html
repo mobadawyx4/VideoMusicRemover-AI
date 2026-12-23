@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; worker-src 'none'">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="VideoMusicRemover AI showcase: a local Windows/Linux app that removes background music from videos with TIGER-DnR while preserving speech and environmental sound. This static page is not an online processor.">
+  <title>VideoMusicRemover AI — Local AI Video Background Music Remover</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="VideoMusicRemover AI home">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <span class="brand-copy">
+          <span class="brand-name">VideoMusicRemover <span class="grad-text">AI</span></span>
+          <span class="brand-sub">Local neural video music remover</span>
+        </span>
+      </a>
+      <nav class="site-nav" aria-label="Page sections">
+        <a href="#demo">Demo</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+        <a class="nav-github" href="https://github.com/mobadawyx4/VideoMusicRemover-AI" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="scope-banner">
+            <strong>This is a static showcase, not an online tool.</strong>
+            Processing runs locally on your own computer — this page shows what the app does and how to get it.
+          </p>
+
+          <p class="eyebrow">Open-source local app · Windows &amp; Linux</p>
+          <h1 id="hero-title">Remove background music from your videos.</h1>
+          <p class="hero-lead">
+            Keep clear speech and natural ambience while the <strong>TIGER-DnR</strong> AI model separates and removes background music.
+          </p>
+          <p class="hero-arabic" lang="ar" dir="rtl">أداة محلية لإزالة الموسيقى الخلفية من الفيديو مع الحفاظ على الكلام والأصوات الطبيعية.</p>
+
+          <div class="hero-actions" aria-label="Primary actions">
+            <a class="btn btn-primary" href="#demo">Watch demo</a>
+            <a class="btn btn-secondary" href="https://github.com/mobadawyx4/VideoMusicRemover-AI" target="_blank" rel="noopener noreferrer" aria-label="Get it on GitHub (opens in a new tab)">Get it on GitHub</a>
+            <a class="btn btn-ghost" href="#install">Install instructions</a>
+          </div>
+
+          <ul class="hero-badges" aria-label="Highlights">
+            <li>Three-stem separation</li>
+            <li>Runs on your computer</li>
+            <li>CPU or NVIDIA GPU</li>
+          </ul>
+        </div>
+
+        <figure class="preview-card">
+          <div class="preview-frame">
+            <img src="./assets/app-preview.webp" width="1280" height="606" alt="Screenshot of the VideoMusicRemover AI local app interface showing the upload panel and mix controls." fetchpriority="high">
+          </div>
+          <figcaption>
+            Screenshot of the actual local app interface at <code>localhost:5173</code>. This showcase page is static and does not run or upload anything.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="demo" aria-labelledby="demo-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Demo</p>
+          <h2 id="demo-title">See what the local app does</h2>
+          <p>
+            A short screen recording of the app running on the repository's bundled demo media.
+            The video is embedded here only as a preview — visitors cannot upload or process a video on this page.
+          </p>
+        </div>
+
+        <div class="video-card">
+          <video class="demo-video" controls preload="none" poster="./assets/demo-poster.webp" width="1280" height="720" playsinline aria-label="Screen recording of the local VideoMusicRemover AI app demo">
+            <source src="./assets/demo.mp4" type="video/mp4">
+            Your browser does not support the video tag. You can
+            <a href="./assets/demo.mp4">download the demo clip</a> instead.
+          </video>
+          <p class="video-caption">Bundled demo clip from the repository. Use the player controls to play with sound.</p>
+        </div>
+
+        <div class="stem-explainer">
+          <div class="stem-explainer-copy">
+            <h3>What “three-stem separation” means</h3>
+            <p>
+              The original soundtrack contains speech, environmental sound, and background music mixed together.
+              TIGER-DnR separates them into three stems so the clean mix can keep dialogue and ambience while removing music.
+            </p>
+          </div>
+
+          <div class="stem-flow" role="list" aria-label="Three separated stems">
+            <article class="stem-card speech" role="listitem">
+              <div class="bars" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="stem-meta">
+                <span class="stem-pill">Kept</span>
+                <h4>Speech</h4>
+                <p>Dialogue and vocals stay in the processed mix.</p>
+              </div>
+            </article>
+
+            <article class="stem-card ambience" role="listitem">
+              <div class="bars" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="stem-meta">
+                <span class="stem-pill">Kept</span>
+                <h4>Environmental sound</h4>
+                <p>Ambience, footsteps, and effects stay in the processed mix.</p>
+              </div>
+            </article>
+
+            <article class="stem-card music" role="listitem">
+              <div class="bars" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="stem-meta">
+                <span class="stem-pill">Removed</span>
+                <h4>Music</h4>
+                <p>Background music is separated out of the music-free mix.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how-it-works" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title">Four steps from video to music-free audio</h2>
+          <p>Everything runs in the local app on your machine.</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">1</span>
+            <h3>FFmpeg extracts audio</h3>
+            <p>FFmpeg extracts the video's soundtrack as 44.1 kHz stereo PCM audio.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">2</span>
+            <h3>TIGER-DnR separates stems</h3>
+            <p>The neural model separates the audio into speech, environmental effects, and music stems.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">3</span>
+            <h3>Mix settings are applied</h3>
+            <p>Music removal strength and speech/effects levels shape the new mix, which is normalized to avoid clipping.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num" aria-hidden="true">4</span>
+            <h3>FFmpeg rebuilds MP4</h3>
+            <p>FFmpeg combines the new audio with the original video and writes the processed MP4 (plus WAV and stem exports).</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2 id="features-title">What the app includes</h2>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-dot purple" aria-hidden="true"></span>
+            <h3>Three-stem separation</h3>
+            <p>Isolates speech, environmental sounds, and music separately — not just a generic audio filter or two-stem vocal split.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot cyan" aria-hidden="true"></span>
+            <h3>Adjustable mix</h3>
+            <p>Set music removal from 0% (keep music) to 100% (remove music), and adjust speech and environmental sound levels independently.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot violet" aria-hidden="true"></span>
+            <h3>Fast, Balanced &amp; High Quality modes</h3>
+            <p>Fast is a single pass with 10 s chunks, Balanced is a single pass with 8 s chunks and a 1.5 s crossfade, and High Quality runs three separate passes.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot emerald" aria-hidden="true"></span>
+            <h3>Instant stem remix</h3>
+            <p>After a job finishes, adjust the mix levels and rebuild the output without running the neural network again.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot blue" aria-hidden="true"></span>
+            <h3>Flexible input</h3>
+            <p>Upload a video file, import a supported public video URL, or try the app's built-in sample video.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot cyan" aria-hidden="true"></span>
+            <h3>Useful outputs</h3>
+            <p>Download the processed MP4, the original video, the processed WAV mix, and each separated speech, effects, and music stem as WAV.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot violet" aria-hidden="true"></span>
+            <h3>CPU or NVIDIA GPU</h3>
+            <p>Uses a compatible NVIDIA GPU with CUDA when available, with automatic fallback to CPU if CUDA execution fails.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot emerald" aria-hidden="true"></span>
+            <h3>Local-first privacy</h3>
+            <p>No account and no cloud processing. Temporary job files are stored locally and deleted automatically.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-dot blue" aria-hidden="true"></span>
+            <h3>Optional LAN access</h3>
+            <p>Optionally expose the interface to other devices on your trusted local network.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="requirements" aria-labelledby="requirements-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Requirements</p>
+          <h2 id="requirements-title">What you need on your computer</h2>
+        </div>
+
+        <ul class="check-list panel">
+          <li><strong>Operating system:</strong> Windows 10/11 (64-bit x64) or a supported 64-bit Linux distribution.</li>
+          <li><strong>Python:</strong> 3.10, 3.11, or 3.12 (64-bit).</li>
+          <li><strong>Node.js:</strong> 18, 20, or 22+ with npm (required by Vite 6).</li>
+          <li><strong>FFmpeg:</strong> <code>ffmpeg</code> and <code>ffprobe</code> on <code>PATH</code>, or placed in <code>tools/ffmpeg</code>.</li>
+          <li><strong>RAM:</strong> 8 GB or more recommended for typical 1080p videos.</li>
+          <li><strong>GPU:</strong> optional NVIDIA GPU for CUDA 12.1 (driver 527.41+ and compute capability 5.0+). CPU works without one.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Install</p>
+          <h2 id="install-title">Clone, install, and run locally</h2>
+          <p>Choose your platform. The installer sets up the environment and launches the app on your computer.</p>
+        </div>
+
+        <div class="install-grid">
+          <article class="install-card">
+            <h3>Windows 10 / 11</h3>
+            <div class="code-block">
+              <div class="code-head">
+                <span>PowerShell</span>
+                <button class="copy-btn" type="button" data-copy-target="win-commands" aria-label="Copy Windows install commands">Copy</button>
+              </div>
+              <pre><code id="win-commands">git clone https://github.com/mobadawyx4/VideoMusicRemover-AI.git
+cd VideoMusicRemover-AI
+.\install.ps1</code></pre>
+            </div>
+            <p class="install-note">Requires PowerShell. The installer checks prerequisites and can use Winget if components are missing.</p>
+          </article>
+
+          <article class="install-card">
+            <h3>Linux</h3>
+            <div class="code-block">
+              <div class="code-head">
+                <span>Terminal</span>
+                <button class="copy-btn" type="button" data-copy-target="linux-commands" aria-label="Copy Linux install commands">Copy</button>
+              </div>
+              <pre><code id="linux-commands">git clone https://github.com/mobadawyx4/VideoMusicRemover-AI.git
+cd VideoMusicRemover-AI
+chmod +x install.sh
+./install.sh</code></pre>
+            </div>
+            <p class="install-note">The Linux installer does not run <code>sudo</code>; install Python, Node.js, FFmpeg, and Git with your package manager first.</p>
+          </article>
+        </div>
+
+        <p class="install-footnote">
+          The installers create or reuse <code>.venv</code> and <code>.env</code>, install the appropriate PyTorch build,
+          and launch the local web app. More options are in the
+          <a href="https://github.com/mobadawyx4/VideoMusicRemover-AI#quick-start" target="_blank" rel="noopener noreferrer">repository Quick start</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="privacy" aria-labelledby="privacy-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Privacy</p>
+          <h2 id="privacy-title">Local processing by design</h2>
+        </div>
+
+        <div class="privacy-grid">
+          <article class="info-card">
+            <h3>Your videos stay on your machine</h3>
+            <p>In the local app, video and audio are processed on your own computer. Videos never leave your machine for processing, and there is no account, analytics, or cloud processing.</p>
+          </article>
+          <article class="info-card">
+            <h3>One-time model download</h3>
+            <p>The TIGER-DnR weights are about 17 MB and are downloaded once from Hugging Face into <code>data/models</code> on first processing. Later file processing works offline once the cache is complete; URL import still needs internet.</p>
+          </article>
+          <article class="info-card">
+            <h3>This page is static</h3>
+            <p>This showcase is plain HTML, CSS, and JavaScript with no cookies, no analytics, no external requests, and no upload controls. It only presents information and links to GitHub.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="container narrow">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-title">Common questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary>Does it work online? Can I upload a video on this page?</summary>
+            <p>No. VideoMusicRemover AI is a local app you install and run on your own computer. This page is a static showcase, not an online processor — it cannot upload, process, or store videos.</p>
+          </details>
+          <details>
+            <summary>How long does processing take?</summary>
+            <p>It depends on clip length, resolution, mode, and hardware; there is no fixed guarantee. As a measured example, in local Docker verification on CPU a 60-second clip took about 3 minutes in Fast mode. NVIDIA GPU processing is generally faster, while High Quality runs three passes and is slower on CPU.</p>
+          </details>
+          <details>
+            <summary>What video formats are supported?</summary>
+            <p>Input containers are <code>.mp4</code>, <code>.mov</code>, <code>.mkv</code>, and <code>.webm</code>, with one video stream and one audio stream. The processed video is always MP4 (H.264 when re-encoding is needed) with AAC audio, and you can also export the processed mix and separated speech, effects, and music stems as WAV. Defaults allow up to 500 MB and 30 minutes per video, configurable in <code>.env</code>.</p>
+          </details>
+          <details>
+            <summary>Do I need an NVIDIA GPU?</summary>
+            <p>No. The app runs on CPU. A compatible NVIDIA GPU with CUDA 12.1 is used when available, and the app automatically falls back to CPU if CUDA execution fails at runtime.</p>
+          </details>
+          <details>
+            <summary>What is the license?</summary>
+            <p>The repository does not currently include a project-level <code>LICENSE</code> file. Vendored TIGER model code is MIT-licensed, and TIGER-DnR model weights follow the model card on Hugging Face.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <p class="footer-name">VideoMusicRemover AI</p>
+        <p class="footer-note">Static showcase · Not an online processor · Processing runs locally on your own computer.</p>
+      </div>
+      <div class="footer-meta">
+        <p>
+          <a href="https://github.com/mobadawyx4/VideoMusicRemover-AI" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+          <span aria-hidden="true"> · </span>
+          <a href="https://github.com/mobadawyx4/VideoMusicRemover-AI#license" target="_blank" rel="noopener noreferrer">License details</a>
+        </p>
+        <p>Repository has no project-level LICENSE file; third-party components keep their own terms.</p>
+        <p>Built by Mohamed Badawy.</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
